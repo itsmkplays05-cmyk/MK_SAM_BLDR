@@ -1,0 +1,24 @@
+{
+  "name": "its-bot-builder",
+  "version": "6.0.0",
+  "description": "Minecraft mineflayer builder (command / creative / survival / auto)",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node builder.js",
+    "afk": "node --expose-gc server.js",
+    "test": "node test/unit.js"
+  },
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "dependencies": {
+    "mineflayer": "^4.39.0",
+    "mineflayer-pathfinder": "^2.4.5",
+    "minecraft-data": "^3.103.0",
+    "prismarine-schematic": "^1.2.3",
+    "vec3": "^0.1.10",
+    "prismarine-nbt": "^2.5.0",
+    "prismarine-item": "^1.15.0"
+  }
+}

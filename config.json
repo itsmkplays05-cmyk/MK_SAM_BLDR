@@ -1,0 +1,67 @@
+// ONE file controls all three bots and the panel. Save it, then press Reconnect on a bot (or restart the panel).
+{
+  // ----- panel -----
+  "title": "Its Bot Panel",
+  "panelPassword": "",                              // password to open the panel ("" = open)
+  "radarRange": 48,                                 // radar range in blocks (8 - 128)
+
+  // ----- server (all three bots join this) -----
+  "server": "148.113.6.34:10303", // ip:port (e.g. 148.113.6.34:10303)
+  "usernames": ["ITS_GG_01", "ITS_GG_02", "ITS_GG_03"],  // one name per bot (offline mode: any name; microsoft: account e-mails)
+  "auth": "offline",                                // "offline" (cracked) or "microsoft" (premium)
+  "version": "",                                    // "" = automatic, or "1.21.4", "26.1" ...
+
+  // ----- shifts: one bot stays, the next joins BEFORE it leaves, so the server never goes empty -----
+  "rotation": {
+    "enabled": true,
+    "stayMinutes": 60,                              // how long each bot stays
+    "overlapSeconds": 20,                           // both bots are online together for this long
+    "groupTimes": ["00:00"],                        // once every 24 h ALL bots join together (24h clock)
+    "groupMinutes": 60,                             // ...for this long, then the shifts restart
+    "timezone": "Asia/Kolkata"                      // clock used for groupTimes ("" = machine time)
+  },
+
+  // ----- login (AuthMe etc.): chat commands AND login / register windows (dialogs) are answered automatically -----
+  "password": "",                                   // account password for /register + /login ("" = made automatically, different for every bot)
+  "joinCommands": [],                               // sent after joining, e.g. ["/server survival"]
+  "guiLogin": { "enabled": false, "items": [], "pin": "", "slots": [] },  // inventory-style login menus: click items by name / PIN digits / slot numbers
+
+  // ----- skin: sent ONCE per bot (not on every join). Each bot also has a Skin button in the panel. -----
+  "skin": {
+    "url": "https://textures.minecraft.net/texture/3e652bd86426941e13208b4254ca4c1efd28d8e9d85b971f35955cf7e661faa7",
+    "command": "/skin url {url}",                   // the command that is sent ({url} is replaced)
+    "auto": true                                    // true = once, automatically, after the first join
+  },
+
+  "joinWaitSeconds": 15,                            // stand still this long after joining (5-30 s), then start moving
+
+  // ----- movement -----
+  "roam": true,                                     // walk around randomly inside the radius
+  "radius": 100,                                    // blocks
+  "centerX": null,                                  // null = around the spawn point
+  "centerZ": null,
+  "sprint": true,                                   // run while walking
+  "jump": true,                                     // random jumps while walking
+  "avoidMobs": true,                                // run away from hostile mobs
+  "fleeDistance": 8,                                // start running when a mob is this close
+  "fight": false,                                   // true = fight mobs instead of running away
+
+  // ----- when standing still -----
+  "afk": true,                                      // small jumps / steps against AFK kick
+  "jumpEverySeconds": 10,
+  "autoEat": true,
+
+  // ----- chat -----
+  "message": "",                                    // sent regularly ("" = none)
+  "messageEverySeconds": 300,
+  "chat": { "showInConsole": false },               // true = show server chat in the console
+
+  // ----- Discord -----
+  "discord": {
+    "webhook": "",                                  // webhook URL ("" = off)
+    "mentionUserId": "",                            // your Discord user ID, to get pinged on danger
+    "playerRadius": 32,                             // alert when a player is closer than this
+    "mobRadius": 10,                                // alert when a hostile mob is closer than this
+    "events": { "join": true, "leave": true, "health": true, "food": true, "attack": true, "mob": true, "player": true, "move": false, "chat": false, "problem": true }
+  }
+}

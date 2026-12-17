@@ -1,0 +1,72 @@
+<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Bot Builder</title>
+<style>
+:root{color-scheme:dark;--bg:#14201b;--card:#1d2d26;--line:#365046;--ink:#eef5ef;--gold:#f2b84b}
+body{margin:0 auto;max-width:600px;padding:16px;background:var(--bg);color:var(--ink);font:16px system-ui,sans-serif}
+h1{font-size:24px}h2{font-size:18px;margin:0 0 4px}section{background:var(--card);border-radius:12px;padding:16px;margin-bottom:12px}
+label{display:block;margin-top:12px}input,select,button,textarea{box-sizing:border-box;width:100%;padding:12px;margin-top:4px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:inherit}
+input[type=checkbox]{width:auto;margin-right:8px}button{background:var(--gold);color:#221a05;font-weight:700;border:0;margin-top:14px}button:disabled{opacity:.4}button.alt{background:var(--line);color:var(--ink)}
+.row{display:flex;gap:8px}li{list-style:none;padding:8px;margin:4px 0;border-radius:6px;border-left:8px solid #d9534f;background:var(--bg)}li.work{border-color:var(--gold)}li.done{border-color:#54b86a}
+ul{padding:0;max-height:300px;overflow:auto}pre{white-space:pre-wrap;font-size:12px;max-height:240px;overflow:auto}progress{width:100%}
+details{margin-top:12px}summary{cursor:pointer;color:var(--gold)}.hint{font-size:13px;opacity:.75;margin:4px 0 0}.bot{font-size:14px;padding:6px 0;border-bottom:1px solid var(--line)}.note{background:#3a3217;border-radius:8px;padding:10px;margin-top:10px}
+</style>
+<h1>Bot Builder</h1>
+<section id="resume" hidden><h2>Pichla kaam mila</h2><p id="rinfo"></p><div class="row"><button id="rgo">Resume karo</button><button id="rno" class="alt">Bhul jao</button></div></section>
+<section><h2>1. Setup</h2>
+<label>Server IP:Port<input id="server" placeholder="play.example.com:25565"></label>
+<label>Version (khali = auto)<input id="version"></label>
+<label>Schematic (.schem / .schematic / .litematic)<input id="file" type="file" accept=".schem,.schematic,.litematic"></label>
+<label>Mode<select id="mode"><option value="auto">Auto (gamemode dekh kar)</option><option value="command">Command (bots OP hon, /fill /setblock)</option><option value="creative">Creative (bina OP, haath se)</option><option value="survival">Survival (gather + craft + build)</option></select></label>
+<p class="hint" id="modehint"></p>
+<label>Kitne bots<select id="count"><option>5</option><option>10</option></select></label>
+<label>Kahan banana hai<select id="origin"><option value="flat">Spawn ke paas khali samtal jagah (auto)</option><option value="spawn">Spawn ke bilkul paas</option><option value="coords">Coordinates</option></select></label>
+<div class="row" id="xyz" hidden><input id="x" placeholder="X"><input id="y" placeholder="Y"><input id="z" placeholder="Z"></div>
+<label>Login type<select id="auth"><option value="offline">Cracked / offline</option><option value="microsoft">Microsoft (premium)</option></select></label>
+<label id="accl" hidden>Microsoft emails (ek line me ek, har bot ke liye ek)<textarea id="accounts" rows="4"></textarea></label>
+<p class="hint" id="mshint" hidden>Start ke baad log me link + code aayega. microsoft.com/link kholkar code daalein (har account ke liye ek baar).</p>
+<label>Bot naam<input id="prefix" value="Builder"></label>
+<label>Login password (AuthMe) — khali = har bot ka alag apne aap<input id="password" type="password"></label>
+<details><summary>Login GUI / menu (agar server menu se login karwata hai)</summary>
+<label>Items ke naam (comma se)<input id="gitems" placeholder="emerald, lime_dye"></label>
+<label>PIN<input id="gpin" inputmode="numeric"></label>
+<label>Slot numbers (comma se)<input id="gslots" placeholder="11, 15"></label>
+<p class="hint">Chat /login aur login dialog (1.21.6+) apne aap jawab diye jaate hain.</p></details>
+<details><summary>AI (optional)</summary>
+<label>Base URL<input id="aiurl" placeholder="https://openrouter.ai/api/v1"></label>
+<label>API key<input id="aikey" type="password"></label>
+<label>Model<input id="aimodel" placeholder="openai/gpt-4o-mini"></label>
+<button id="aitest" class="alt">AI test</button><p class="hint" id="aires">Khali chhodo to bot bina AI chalega. AI sirf tab salah deta hai jab gatherer atak jaye; fail ho to rule se chalta hai.</p></details>
+<label>Speed (sirf command mode)<select id="delay"><option value="30">Turbo</option><option value="60" selected>Fast</option><option value="200">Safe (lag kam)</option></select></label>
+<label><input id="clear" type="checkbox">Pehle jagah saaf karo (us area ke blocks hat jayenge)</label></section>
+<section><h2>2. Plan</h2><button id="plan">Plan banao</button><p id="info">Pehle setup bharein.</p><ul id="layers"></ul></section>
+<section><h2>3. Build</h2><p id="status"></p><progress id="bar" value="0" max="1"></progress><div class="row"><button id="start" disabled>Start</button><button id="stop" class="alt">Stop</button></div>
+<div id="mats"></div><div id="bots"></div><pre id="logs"></pre></section>
+<script>
+const $=i=>document.getElementById(i),F=['server','version','count','mode','origin','x','y','z','auth','accounts','prefix','delay'];
+const SAVE=F.concat(['aiurl','aimodel','gitems','gslots']);
+try{const o=JSON.parse(localStorage.getItem('bb')||'{}');SAVE.forEach(k=>{if(o[k]!=null&&$(k))$(k).value=o[k]});if(o.clear)$('clear').checked=true}catch{}
+const H={auto:'Gamemode dekhta hai: creative -> haath se, survival -> khud gather karke. OP ki zaroorat nahi.',command:'Sabse tez. Server par bots ko OP chahiye (op NAAM).',creative:'Bina OP. Server par bots creative me hone chahiye (ya OP ho to bot khud switch kar leta hai).',survival:'10 bots: 5 gatherer, 3 builder, 2 helper. Ped/ore todte hain, craft karte hain, chest me saman rakhte hain. Dheema hai, lamba chalta hai.'};
+function ui(){$('xyz').hidden=$('origin').value!=='coords';$('accl').hidden=$('mshint').hidden=$('auth').value!=='microsoft';$('modehint').textContent=H[$('mode').value]}
+['origin','auth','mode'].forEach(k=>$(k).onchange=ui);ui();
+const cfg=()=>{const s=Object.fromEntries(F.map(k=>[k,$(k).value]));s.clear=$('clear').checked;s.password=$('password').value;
+ s.guiLogin={items:$('gitems').value,pin:$('gpin').value,slots:$('gslots').value};s.ai={baseUrl:$('aiurl').value,key:$('aikey').value,model:$('aimodel').value};
+ localStorage.setItem('bb',JSON.stringify(Object.fromEntries(SAVE.map(k=>[k,$(k).value]).concat([['clear',s.clear]]))));return s};
+async function post(u,b){const r=await fetch(u,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(b||{})});const j=await r.json();if(!r.ok)$('info').textContent=j.error;tick();return j}
+$('plan').onclick=()=>{const f=$('file').files[0],s=cfg();if(!f)return $('info').textContent='Schematic file chunein';
+ const r=new FileReader;r.onload=()=>post('/api/plan',{settings:s,file:r.result.split(',')[1],fileName:f.name});r.readAsDataURL(f)};
+$('start').onclick=()=>post('/api/start');$('stop').onclick=()=>post('/api/stop');
+$('rgo').onclick=()=>post('/api/resume');$('rno').onclick=()=>post('/api/forget');
+$('aitest').onclick=async()=>{$('aires').textContent='Test ho raha hai...';const j=await post('/api/ai-test',{ai:cfg().ai});$('aires').textContent=j.ok?'AI chal raha hai: '+j.reply:'AI fail: '+(j.error||'')+' (bot bina AI chalega)'};
+const time=s=>s>=3600?(s/3600).toFixed(1)+' ghante':s>=60?Math.ceil(s/60)+' minute':s+' second';
+const N={idle:'Ruka hua',planned:'Plan taiyaar, Start dabayein',joining:'Bots join ho rahe hain',building:'Build chal raha hai',finished:'Poora ho gaya',error:'Error, log dekhein'};
+const R={gatherer:'⛏ gatherer',builder:'🧱 builder',helper:'📦 helper'},E=t=>String(t).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+async function tick(){const s=await(await fetch('/api/status')).json();
+ if(s.info)$('info').textContent=s.info+(s.eta?'. Andaazan time: '+time(s.eta):'')+(s.origin?'. Jagah: '+s.origin:'');
+ $('status').textContent=(N[s.state]||s.state)+(s.mode?' ('+s.mode+')':'')+(s.skipped?' — '+s.skipped+' block skip':'');
+ $('bar').value=s.total?s.done/s.total:0;$('start').disabled=s.state!=='planned';
+ $('resume').hidden=!s.resume;if(s.resume)$('rinfo').textContent=(s.resume.file||'schematic')+' — layer '+s.resume.layer+' se aage';
+ $('layers').innerHTML=s.layers.map(l=>`<li class="${l.status}">${E(l.name)} (${l.done}/${l.total})</li>`).join('');
+ $('mats').innerHTML=s.materials&&s.materials.length?'<h3>Material chahiye</h3>'+s.materials.map(m=>`<div class="bot">${E(m.item)}: ${m.left} baaki (depot me ${m.stock})</div>`).join('')+(s.unob&&s.unob.length?`<div class="note">Nahi ban sakte (skip): ${E(s.unob.join(', '))}</div>`:''):'';
+ $('bots').innerHTML=s.bots.map(b=>`<div class="bot"><b>${E(b.name)}</b> ${R[b.role]&&s.mode==='survival'?R[b.role]:''} — ${E(b.status)}${b.hp!=null?' ❤'+b.hp:''}${b.rejoins?' (rejoin '+b.rejoins+')':''}<br><small>${E(b.task||'')}${b.mem?' · '+b.mem.mined+' khoda, '+b.mem.placed+' lagaya, '+b.mem.kills+' mob':''}</small></div>`).join('')+(s.ai&&s.ai!=='band'?`<div class="hint">AI: ${E(s.ai)}</div>`:'');
+ $('logs').textContent=s.logs.slice().reverse().join('\n')}
+tick();setInterval(tick,1500);
+</script>
