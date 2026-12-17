@@ -6,8 +6,7 @@
   "private": true,
   "scripts": {
     "start": "node builder.js",
-    "afk": "node --expose-gc server.js",
-    "test": "node test/unit.js"
+    "afk": "node --expose-gc server.js"
   },
   "engines": {
     "node": ">=22.0.0"
