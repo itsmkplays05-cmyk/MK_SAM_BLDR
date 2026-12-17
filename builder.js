@@ -351,43 +351,21 @@ class Agent{
   // ---------- connect / auto-rejoin ----------
   async start(){this.stopped=false;this.tries=0;return this._connect()}
   stop(){this.stopped=true;this.ready=false;clearTimeout(this.rt);this._end();this.status='offline';this.task='-'}
-  _end(){this.gen++;clearInterval(this.sv);try{this.bot&&this.bot.removeAllListeners();this.bot&&this.bot.quit()}catch{}this.bot=null;this.ready=false}
+  _end(){this.gen++;clearInterval(this.sv);if(this.pid)global.PANEL.leave(this.pid);this.bot=null;this.ready=false}
   _connect(){return new Promise(resolve=>{
     if(this.stopped)return resolve(false);
-    const S=this.S,gen=++this.gen;this.status='joining';this.ready=false;this.onChange();
-    const acc=S.accounts&&S.accounts[this.idx];
-    const opts={host:S.host,port:S.port,username:S.auth==='microsoft'?(acc||'player'+this.idx):this.name,auth:S.auth==='microsoft'?'microsoft':'offline',
-      version:S.version||false,viewDistance:S.viewDistance||'short',hideErrors:true,checkTimeoutInterval:60000};
-    if(S.auth==='microsoft'){opts.profilesFolder=require('path').join(this.dataDir,'auth',String(this.idx));
-      opts.onMsaCode=c=>this.log('MICROSOFT LOGIN: '+(c.verification_uri||'https://microsoft.com/link')+' kholo, code: '+c.user_code)}
-    let bot;try{bot=mineflayer.createBot(opts)}catch(e){this.log('createBot: '+e.message);this._retry(gen);return resolve(false)}
-    this.bot=bot;let done=false;const fin=v=>{if(!done){done=true;resolve(v)}};
-    bot.loadPlugin(pathfinder);
-    const t=setTimeout(()=>{if(!this.ready&&gen===this.gen){this.log('join timeout');try{bot.end()}catch{}}},S.auth==='microsoft'?240000:45000);
-    bot.on('error',e=>this.log('error: '+e.message));
-    bot.on('kicked',r=>{const s=typeof r==='string'?r:JSON.stringify(r);this.lastKick=login.plainText(s).slice(0,120);this.log('kicked: '+this.lastKick);
-      if(/banned|whitelist/i.test(this.lastKick)){this.stopped=true;this.status='banned'}});
-    bot.on('end',()=>{clearTimeout(t);if(gen!==this.gen)return;clearInterval(this.sv);this.ready=false;
-      if(this.status!=='banned')this.status='offline';this.onChange();fin(false);this._retry(gen)});
-    bot.once('spawn',async()=>{
-      try{
-        this.auth=login.attach(bot,{password:S.password,email:S.email,guiLogin:S.guiLogin,log:m=>this.log(m),alive:()=>gen===this.gen&&!this.stopped});
-        this._setupMove();await sleep(3000);
-        if(gen!==this.gen)return;
-        this.auth.probe();await sleep(1500);
-        try{await Promise.race([bot.waitForChunksToLoad(),sleep(8000)])}catch{}
-        clearTimeout(t);this.ready=true;this.status='ready';this.tries=0;this.joins++;this.spawnPos=bot.entity.position.clone();
+    const S=this.S,gen=++this.gen;this.status='joining';this.ready=false;this.pid='build'+(this.idx+1);this.onChange();
+    const username=S.auth==='microsoft'?S.accounts[this.idx]:this.name;
+    global.PANEL.join(this.pid,{host:S.host,port:S.port,version:S.version,auth:S.auth,password:S.password,username},{
+      create:bot=>{this.bot=bot;this.status='joining';bot.loadPlugin(pathfinder);
+        bot.on('kicked',r=>{const s=login.plainText(typeof r==='string'?r:JSON.stringify(r)).slice(0,120);this.log('kicked: '+s);if(/banned|whitelist/i.test(s)){this.stop();this.status='banned'}});
+        bot.on('death',()=>{this.mem.stat('deaths');this.log('mar gaya')})},
+      ready:bot=>{if(gen!==this.gen)return;try{
+        this._setupMove();this.ready=true;this.status='ready';this.joins++;this.spawnPos=bot.entity.position.clone();
         if(!this.mem.d.spawn)this.mem.d.spawn=[Math.floor(this.spawnPos.x),Math.floor(this.spawnPos.y),Math.floor(this.spawnPos.z)];
-        this.mem.save();this._safety(gen);this.log('ready ('+this.gm+')');this.onChange();fin(true);
-        if(this.onReady)this.onReady(this)
-      }catch(e){this.log('spawn: '+e.message);fin(false)}});
-    bot.on('death',()=>{const p=bot.entity&&bot.entity.position;this.mem.d.deaths.push({at:p?[p.x|0,p.y|0,p.z|0]:null,t:Date.now()});this.mem.d.deaths=this.mem.d.deaths.slice(-10);this.mem.stat('deaths');this.log('mar gaya')});
-  })}
-  _retry(gen){
-    if(this.stopped)return;
-    clearTimeout(this.rt);const wait=Math.min(60000,4000*2**Math.min(this.tries++,4))+Math.random()*1500;
-    this.status='reconnecting';this.onChange();this.log('dobara join '+Math.round(wait/1000)+'s me');
-    this.rt=setTimeout(()=>{if(!this.stopped&&!this.ready)this._connect()},wait)}
+        this.mem.save();this._safety(gen);this.log('ready ('+this.gm+')');this.onChange();resolve(true);if(this.onReady)this.onReady(this)
+      }catch(e){this.log('spawn: '+e.message);resolve(false)}},
+      end:()=>{if(gen!==this.gen)return;clearInterval(this.sv);this.ready=false;this.bot=null;if(this.status!=='banned')this.status='reconnecting';this.onChange()}})})}
 
   // ---------- movement ----------
   _setupMove(){
@@ -673,9 +651,23 @@ P.giveCreative=async function(itemName,slot=36){   // creative: item seedha inve
   await bot.creative.setInventorySlot(slot+(this._slotN=((this._slotN||0)+1)%8),new Item(id,64));await sleep(60);
   return bot.inventory.items().find(i=>i.name===itemName)};
 // return 'ok' | 'skip' (pehle se sahi) | 'defer' (support nahi) | 'fail'
+P.placeFluid=async function(pos,name){const bot=this.bot,cur=bot.blockAt(pos);if(!cur)return'defer';
+  if(cur.name===name&&!+(cur.getProperties().level||0))return'skip';
+  const below=bot.blockAt(pos.offset(0,-1,0));if(!below||below.boundingBox!=='block')return'defer';
+  try{if(this.dist(pos)>4){const u=pos.offset(0.5,1,0.5);if(!(await this.fly(u)))await this.goto(pos,3,15000)}
+    const it=await this.giveCreative(name+'_bucket');if(!it)return'fail';await bot.equip(it,'hand');
+    await bot.lookAt(pos.offset(0.5,0,0.5),true);bot.activateItem();await sleep(500);
+    return bot.blockAt(pos).name===name?'ok':'fail'}catch{return'fail'}};
+
 P.placeBlockAt=async function(pos,key,item,mode){
   const bot=this.bot,{name,props}=key,P3=new Vec3(pos.x,pos.y,pos.z),cur=bot.blockAt(P3);
   if(!cur)return'defer';
+  const dbl=/_slab$/.test(name)&&props.type==='double';
+  const top=async()=>{ // usi slab ko dobara upar se click = double slab
+    try{const it=mode==='creative'?await this.giveCreative(item):bot.inventory.items().find(i=>i.name===item);if(!it)return'fail';
+      await bot.equip(it,'hand');await bot.activateBlock(bot.blockAt(P3),new Vec3(0,1,0),new Vec3(0.5,0.5,0.5));await sleep(350);
+      return bot.blockAt(P3).getProperties().type==='double'?'ok':'fail'}catch{return'fail'}};
+  if(dbl&&cur.name===name){if(cur.getProperties().type==='double')return'skip';if(this.dist(P3)>4.5)await this.goto(P3,3,30000);return top()}
   if(cur.name===name){const ok=Object.entries(props).every(([k,v])=>{const p=cur.getProperties&&cur.getProperties();return!p||!(k in p)||String(p[k])===v||!/^(facing|axis|half)$/.test(k)});if(ok)return'skip'}
   if(this.dist(P3)>4.5){const up=new Vec3(P3.x,P3.y+1,P3.z);
     if(mode==='creative'){if(!(await this.fly(up.offset(0.5,1,0.5))))await this.goto(up,3,15000)}else await this.goto(P3,3,30000)}
@@ -695,9 +687,13 @@ P.placeBlockAt=async function(pos,key,item,mode){
     const refPos=P3.offset(-f[0],-f[1],-f[2]),ref=bot.blockAt(refPos);
     if(!ref||ref.boundingBox!=='block')continue;
     try{
-      const half=props.half||props.type;
-      if(bot._placeBlockWithOptions&&(half==='top'||half==='bottom')&&/stairs|slab/.test(name))await bot._placeBlockWithOptions(ref,new Vec3(f[0],f[1],f[2]),{half:half==='top'?'top':'bottom'});
-      else await bot.placeBlock(ref,new Vec3(f[0],f[1],f[2]));
+      const half=dbl?'bottom':props.half||props.type,face=new Vec3(f[0],f[1],f[2]),opt={};
+      if(/stairs|slab|trapdoor/.test(name)&&(half==='top'||half==='bottom'))opt.half=half;
+      if(fv&&bot._placeBlockWithOptions){ // pehle sahi disha me dekho, phir rakho (look override na ho)
+        const k=/stairs|_door$|_bed$|fence_gate|observer/.test(name)?1:-1;
+        await bot.look(Math.atan2(-fv[0]*k,-fv[1]*k),0,true);await sleep(150);opt.forceLook='ignore'}
+      if(bot._placeBlockWithOptions)await bot._placeBlockWithOptions(ref,face,opt);else await bot.placeBlock(ref,face);
+      if(dbl)return top();
       this.mem.stat('placed');return'ok'}
     catch(e){if(/not.*air|Must be/.test(e.message))return'skip';continue}}
   return'defer'};
@@ -837,6 +833,9 @@ async function supply(a,item){
 async function handBlock(a,ph,b,li){
   const pos=new Vec3(O[0]+b.x,O[1]+b.y,O[2]+b.z);
   if(ph.def.kind==='clear'){return digAt(a,pos)}
+  if(MODE==='creative'&&/^(water|lava)$/.test(b.name)){
+    if(+(b.props.level||0))return'skip';   // behta paani source se khud banta hai
+    a.setTask(b.name+' dal raha');return a.placeFluid(pos,b.name)}
   const reg=a.reg,raw=schem.itemFor(reg,b.name);
   const item=MODE==='survival'?schem.survivalItem(reg,b.name):raw;
   if(!item||unob.has(item))return'nomat';
@@ -925,7 +924,7 @@ async function start({resume}={}){
       const name=S.auth==='microsoft'?'ms'+(i+1):S.prefix+'_'+(i+1);
       const a=new Agent({idx:i,name,role:'builder',S:{...S,password:S.password||stablePass(name,S.host)},dataDir:DATA,log,onChange:()=>{}});
       agents.push(a);pend.push(a.start());if(i<flags-1)await sleep(S.joinGap*1000);if(st.state!=='joining')return}
-    await Promise.race([Promise.all(pend),sleep(S.auth==='microsoft'?300000:90000)]);
+    await Promise.race([Promise.all(pend),sleep(S.auth==='microsoft'?300000:180000)]);
     if(st.state!=='joining')return;
     const first=agents.find(a=>a.ready);if(!first)throw Error('Koi bot ready nahi hua, niche log dekhein');
     MODE=await detectMode(first);st.mode=MODE;log('Mode: '+MODE);
@@ -979,23 +978,22 @@ async function resumeSession(){
   catch(e){log('Resume fail: '+e.message)}}
 
 // ---------- http ----------
-http.createServer((req,res)=>{
+module.exports=(req,res)=>{const url=req.url.split('?')[0].replace(/^\/builder/,'')||'/';
   const send=(code,data,type='application/json')=>{res.writeHead(code,{'content-type':type+'; charset=utf-8'});res.end(data)};
-  const pass=process.env.PANEL_PASSWORD;
-  if(pass&&Buffer.from((req.headers.authorization||'').slice(6),'base64').toString().split(':').slice(1).join(':')!==pass){res.writeHead(401,{'www-authenticate':'Basic'});return res.end()}
-  if(req.url==='/')return send(200,fs.readFileSync(__dirname+'/panel.html'),'text/html');
-  if(req.url==='/api/status'){try{snap()}catch{}return send(200,JSON.stringify(st))}
+  if(url==='/')return send(200,fs.readFileSync(__dirname+'/panel.html'),'text/html');
+  if(url==='/api/status'){try{snap()}catch{}return send(200,JSON.stringify(st))}
   if(req.method!=='POST'||!/json/.test(req.headers['content-type']||''))return send(404,'{}');
   let body='';req.on('data',d=>{body+=d;if(body.length>1.4e8)req.destroy()});
   req.on('end',async()=>{try{
     const j=body?JSON.parse(body):{};
-    if(req.url==='/api/plan')await plan(j);
-    else if(req.url==='/api/start'){if(st.state!=='planned')throw Error('Pehle Plan banayein');start({})}
-    else if(req.url==='/api/resume'){const s=loadSession();if(!s)throw Error('Koi saved session nahi');session=s;await plan({settings:s.settings,fileName:s.fileName},{resume:true});session=s;start({resume:true})}
-    else if(req.url==='/api/stop')stop();
-    else if(req.url==='/api/ai-test'){ai.set(j.ai);return send(200,JSON.stringify(await ai.test()))}
-    else if(req.url==='/api/forget'){try{fs.unlinkSync(SESSION)}catch{}session=null}
+    if(url==='/api/plan')await plan(j);
+    else if(url==='/api/start'){if(st.state!=='planned')throw Error('Pehle Plan banayein');start({})}
+    else if(url==='/api/resume'){const s=loadSession();if(!s)throw Error('Koi saved session nahi');session=s;await plan({settings:s.settings,fileName:s.fileName},{resume:true});session=s;start({resume:true})}
+    else if(url==='/api/stop')stop();
+    else if(url==='/api/ai-test'){ai.set(j.ai);return send(200,JSON.stringify(await ai.test()))}
+    else if(url==='/api/forget'){try{fs.unlinkSync(SESSION)}catch{}session=null}
     send(200,'{}')}catch(e){send(400,JSON.stringify({error:e.message}))}});
-}).listen(process.env.PORT||3000,()=>{console.log('Panel ready :'+(process.env.PORT||3000));setTimeout(resumeSession,1500)});
+};
+setTimeout(resumeSession,3000);
 process.on('uncaughtException',e=>log('Error: '+e.message));
 process.on('unhandledRejection',e=>log('Error: '+(e&&e.message||e)));

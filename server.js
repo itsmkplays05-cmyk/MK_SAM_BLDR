@@ -9,7 +9,7 @@ const verCmp=(a,b)=>{const x=String(a).split('.').map(n=>parseInt(n)||0),y=Strin
  const mv=pkgVer('mineflayer');if(mv&&verCmp(mv,MINMF)<0){try{console.log('mineflayer '+mv+' is too old for new Minecraft versions - upgrading to ^'+MINMF+' ...');
   require('child_process').execSync('npm install mineflayer@^'+MINMF+' minecraft-data@latest --omit=dev --no-audit --no-fund --no-progress',{cwd:__dirname,stdio:'inherit',timeout:300000});
   DEPFIX='mineflayer '+mv+' was too old for new Minecraft versions and was upgraded automatically.'}catch(e){DEPFIX='ERR:Could not upgrade mineflayer '+mv+' ('+String(e.message).slice(0,120)+')'}}
- for(const m of['mineflayer','mineflayer-pathfinder']){try{require.resolve(m)}catch{
+ for(const m of['mineflayer','mineflayer-pathfinder','prismarine-schematic']){try{require.resolve(m)}catch{
  try{console.log('Missing dependency "'+m+'" - installing automatically...');require('child_process').execSync('npm install --omit=dev --no-audit --no-fund --no-progress',{cwd:__dirname,stdio:'inherit',timeout:300000});DEPFIX='Dependency "'+m+'" was missing and was installed automatically.'}catch(e){DEPFIX='ERR:Could not install "'+m+'" automatically ('+String(e.message).slice(0,120)+')'}break}}})();
 const mineflayer=require('mineflayer'),os=require('os'),dnsP=require('dns').promises,{BotLogger}=require('./logger');
 process.on('uncaughtException',e=>console.log('uncaught:',e.message));
@@ -78,7 +78,8 @@ function loadAll(){let files=[],UN=null;
   let h=String(c.host||'').trim().replace(/^[a-z]+:\/\//i,'').replace(/\/+$/,'');const m=/^([^:\s]+):(\d{1,5})$/.exec(h);if(m){h=m[1];if(!c.port||c.port===25565)c.port=+m[2]}c.host=h;return c})}
 loadAll();setInterval(loadAll,5000);
 const R=id=>rt[id]||(rt[id]={bot:null,status:'stopped',lg:null,timers:[],want:false,cd:{},fails:0,reconnects:0});
-const cfg=id=>cfgs.find(c=>c.id===id);
+const EXTRA=new Map();   // builder bots
+const cfg=id=>cfgs.find(c=>c.id===id)||EXTRA.get(id);
 // console: one logger per bot (levels, kept in RAM + logs/<bot>-console.log). The panel reads it every second.
 function LG(id){const r=R(id);if(!r.lg){try{fs.mkdirSync(DLOG,{recursive:true})}catch{}r.lg=new BotLogger(null,{memoryLines:Math.max(50,+PCFG.maxLogLines||500)})}return r.lg}
 const lvl=m=>/\[(discord|auth|diagnosis)\]/i.test(m)?'sys':/error|kicked|disconnect|died|uncaught|unhandled|fail|invalid|timeout|set "/i.test(m)?'err':/logged in|joined|rejoined|roam on|walking|sleeping/i.test(m)?'ok':/stopped|warn|reconnecting|retrying|disabled|microsoft/i.test(m)?'warn':'info';
@@ -304,7 +305,7 @@ function launch(id,ver){const c=cfg(id),r=R(id);if(!c)return;r.t0=Date.now();r.a
  let bot;try{bot=mineflayer.createBot(o)}catch(e){log(id,'Error: '+e.message);if(!classify(id,e.message,'while creating the bot'))diag(id,'create','error','Bot could not be created',e.message,'Check the config values (host, port, version, auth).',false);
   r.status='reconnecting';r.fails=(r.fails||0)+1;r.nextTry=Date.now()+backoff(r)*1000;log(id,'Retrying in '+backoff(r)+'s','warn');return} preflight(id,c.host,c.port).catch(()=>{});
  bot.on('end',reason=>{r.endReason=String(reason||'');if(r.want)classify(id,String(reason||''),'disconnect reason');setTimeout(()=>{if((r.fails||0)>=3)diag(id,'loop','warn','Bot keeps getting disconnected','It disconnected '+r.fails+' times within seconds of joining.','Read the other entries here for the reason. The reconnect delay grows automatically to avoid being throttled.',true)},80)});
- r.bot=bot;
+ r.bot=bot;if(c.hook)c.hook.create(bot);
   try{bot.physicsEnabled=false;bot.once('login',()=>{bot.physicsEnabled=false});const cl=bot._client;if(cl&&!cl._sane){cl._sane=1;const w=cl.write.bind(cl);
    cl.write=(nm,pr)=>{if(nm==='flying'||/^move_player_status/.test(nm))return;if(pr&&/^(position|position_look|look|move_player\w*|player_position\w*|player_rotation)$/.test(nm)){
     if(!r.movingOk||r.stat)return;   // nothing is sent while standing still / in stationary mode
@@ -327,6 +328,7 @@ function launch(id,ver){const c=cfg(id),r=R(id);if(!c)return;r.t0=Date.now();r.a
   (Array.isArray(c.joinCommands)?c.joinCommands:String(c.joinCommands).split('\n')).map(s=>String(s).trim()).filter(Boolean).forEach((m,i)=>setTimeout(()=>r.bot===bot&&bot.chat(m),(+c.joinCommandDelayMs||1500)*(i+1)));
   const jw=Math.min(30,Math.max(5,+c.joinWaitSeconds||15))*1000;log(id,'Joined - standing still for '+jw/1000+' s before moving');
   Promise.race([bot.waitForChunksToLoad?bot.waitForChunksToLoad():Promise.resolve(),sleep(15000)]).catch(()=>{}).then(()=>sleep(jw)).then(()=>{if(r.bot!==bot||!bot.entity)return;
+   if(c.hook){bot.physicsEnabled=true;r.movingOk=true;c.hook.ready(bot);return}
    if(r.stat){log(id,'Staying connected without walking: the server rejects this client\'s movement packets. To walk, install ViaVersion on the server and set "version": "1.21.11" in the bot file.','warn');return}
    if(r.stat){log(id,'Safe mode: movement is off (the server rejected this bot\'s movement). The bot stays online. Use the Movement button to try again.','warn');return}bot.physicsEnabled=true;r.movingOk=true;afk(id);roam(id);extras(id);guardMove(id);log(id,'Moving now (roam radius '+((cfg(id)||c).roam.radius)+' blocks)')});
   setTimeout(()=>r.ready=true,6000);setTimeout(()=>{if(r.bot===bot)authProbe(id,bot)},2500);setTimeout(()=>{if(r.bot===bot)skinOnce(id,bot)},jw+8000);
@@ -355,7 +357,7 @@ function launch(id,ver){const c=cfg(id),r=R(id);if(!c)return;r.t0=Date.now();r.a
   if(/successfully (logged|registered)|logged in successfully|login successful|welcome back|registered successfully|successful (login|registration)/.test(t)){a.log=0;a.reg=0}});
  bot.on('kicked',x=>{r.lastKick=typeof x==='string'?x:JSON.stringify(x);log(id,'Kicked: '+plainText(x),'err');verHint(id,r.lastKick);if(!classify(id,r.lastKick,'kick message'))diag(id,'kick','warn','Bot was kicked by the server','The server gave this reason: '+r.lastKick.replace(/[{}"\\]/g,' ').replace(/\s+/g,' ').slice(0,220),'Read the reason above. The bot rejoins automatically.',false)});
  bot.on('error',e=>{log(id,'Error: '+e.message);if(!classify(id,(e.code||'')+' '+e.message,'error'))diag(id,'err:'+String(e.message).slice(0,40),'warn','Unexpected error',e.message,'Usually harmless; the bot rejoins automatically. If it repeats, send this log to the developer.',false)});
- bot.on('end',()=>{clr(r);r.bot=null;r.since=0;const lived=Date.now()-(r.t0||0);if(lived>7200000)r.stat=false;
+ bot.on('end',()=>{if(c.hook)c.hook.end();clr(r);r.bot=null;r.since=0;const lived=Date.now()-(r.t0||0);if(lived>7200000)r.stat=false;
   if(r.want)notify(id,'leave','🔴 Disconnected'+(r.lastKick?': '+r.lastKick.slice(0,300):''),0xf04747);
   if(r.want){r.fails=lived<20000?r.fails+1:0;const d=r.restarting?3:backoff(r);r.restarting=false;r.status='reconnecting';r.wasDown=true;r.reconnects++;if(r.fails>=2&&Date.now()-(r.testAt||0)>600000){r.testAt=Date.now();connTest(id)}r.nextTry=Date.now()+d*1000;log(id,(r.lastKick?'Kicked from the server':'Disconnected ('+(r.endReason||'unknown')+')')+' - joining again in '+d+'s','warn')}
   else{r.status='stopped';log(id,'Left the server')}
@@ -396,6 +398,7 @@ function engine(){try{
     if(RS.next&&isOn(RS.next)&&now-R(RS.next).since>=rc.overlap){log(RS.next,'[shift] On duty for '+Math.round(rc.stay/60000)+' min','sys');RS.active=RS.next;RS.since=now;RS.armed=true;RS.next='';saveRS()}
     else if(RS.next&&now-RS.nextAt>300000)diag(RS.next,'handoff','warn','Replacement bot cannot join yet','The next bot has been trying to join for more than 5 minutes.','The current bot stays online until the replacement is in, so the server never goes empty. Check the other entries in these logs.',true);
     desired=[RS.active];if(RS.next)desired.push(RS.next)}}}
+ for(const c of EXTRA.values()){const r=R(c.id);if(r.want&&!r.manual&&!r.bot&&!r.starting&&now>=(r.nextTry||0)&&now-RS.lastStart>=4000){RS.lastStart=now;start(c.id,false)}}
  const anyOn=desired.some(isOn);
  for(const c of cfgs){const id=c.id,r=R(id),want=desired.includes(id);
   if(want){if(!r.bot&&!r.starting&&now>=(r.nextTry||0)&&now-RS.lastStart>=4000){RS.lastStart=now;start(id,false)}}
@@ -520,7 +523,8 @@ http.createServer(async(q,s)=>{
   fails[ip]={n:f.n+1,t:Date.now()};return json({error:'Wrong password'},401)}
  if(u==='/health')return json({ok:1,up:Math.floor((Date.now()-T0)/1000)});
  if(!authed(q))return json({error:'auth'},401);
- if(u==='/api/state'){const qs=new URLSearchParams(q.url.split('?')[1]||''),id=qs.get('bot'),after=+qs.get('after')||0,out={bots:cfgs.map(view),up:Math.floor((Date.now()-T0)/1000),sys:sysInfo()};
+ if(builder&&(u==='/builder'||u.startsWith('/builder/')))return builder(q,s);
+ if(u==='/api/state'){const qs=new URLSearchParams(q.url.split('?')[1]||''),id=qs.get('bot'),after=+qs.get('after')||0,out={bots:cfgs.concat([...EXTRA.values()]).map(view),up:Math.floor((Date.now()-T0)/1000),sys:sysInfo()};
   if(id&&cfg(id)){const lg=LG(id),all=lg.getLines(),last=all.length?all[all.length-1].n:0,rs=after>last;out.logs={lines:(rs?all:all.filter(x=>x.n>after)).slice(-500),last,reset:rs||after===0};out.radar=radar(id);if(qs.get('dafter')!=null){const dl=DL(id),da=dl.getLines(),dlast=da.length?da[da.length-1].n:0,dafter=+qs.get('dafter')||0,drs=dafter>dlast;out.discord={lines:(drs?da:da.filter(x=>x.n>dafter)).slice(-300),last:dlast,reset:drs||dafter===0}}}
   return json(out,200,{'Cache-Control':'no-store'})}
 if(u==='/api/bots'&&q.method==='GET')return json(cfgs.map(view));
@@ -556,3 +560,10 @@ if(u==='/api/bots'&&q.method==='GET')return json(cfgs.map(view));
  json({error:'bad'},400)}catch(e){json({error:e.message},500)}
 }).listen(PORT,'0.0.0.0',()=>{console.log('Its Bot Panel -> http://localhost:'+PORT+'  ('+cfgs.length+' bot configs loaded)');
  setTimeout(engine,800);setInterval(engine,1000)});
+
+// ---------- builder bots use the same join system as the panel ----------
+global.PANEL={join(id,o,hook){const c=merge(DEFAULTS,{});
+  Object.assign(c,{id,name:o.username,username:o.username,host:o.host,port:o.port,version:o.version,auth:o.auth,enabled:true,err:'',file:'builder',joinWaitSeconds:5,hook});
+  c.authMe.password=o.password;EXTRA.set(id,c);const r=R(id);r.want=true;r.manual=false;r.nextTry=0;start(id,true)},
+ leave(id){if(!EXTRA.has(id))return;stop(id);EXTRA.delete(id)}};
+var builder=null;try{builder=require('./builder')}catch(e){console.log('Builder load nahi hua: '+e.message)}

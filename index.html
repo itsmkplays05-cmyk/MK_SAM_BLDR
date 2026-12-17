@@ -391,4 +391,5 @@ async function poll(){if(BUSY||(document.hidden&&++HT%5))return;BUSY=true;const 
  if(id!==CUR)return;if(r.logs)applyLogs(r.logs);if(r.discord)applyDc(r.discord);applyRadar(r.radar);render();renderMenu();}
 async function boot(){const r=await api('GET','/api/bots');if(r.error)return;if($('#lg'))$('#lg').remove();if(!POLL){poll();POLL=setInterval(poll,1000)}}
 boot();
-</script></body></html>
+</script><a href="/builder" style="position:fixed;right:12px;bottom:calc(76px + env(safe-area-inset-bottom,0px));z-index:40;background:#2f7fe0;color:#fff;padding:10px 14px;border-radius:999px;text-decoration:none">🧱 Builder</a>
+</body></html>

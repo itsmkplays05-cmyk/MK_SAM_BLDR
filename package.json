@@ -5,8 +5,7 @@
   "main": "server.js",
   "private": true,
   "scripts": {
-    "start": "node builder.js",
-    "afk": "node --expose-gc server.js"
+    "start": "node --expose-gc server.js"
   },
   "engines": {
     "node": ">=22.0.0"
